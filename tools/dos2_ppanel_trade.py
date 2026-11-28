@@ -150,6 +150,9 @@ TR_CELL_PC = 55                                                              # t
 # container (PC containerInventory.swf: stage 1160 x 1080; inv_mc's own drawing without the per-type background 184..631 x 310..756)
 CI_K = Fraction(76, 55)                                                      # cells 55 -> 76 on screen
 CI_STAGE = (1400, 1080)
+# the controller-mode item tooltip (tooltipHolder_mc; setAnchor puts it at x 134 / 551, its art from +36, ~400 wide): right of the window
+# (drawn 391..1009 on the stage) with 12 px between, so it lies on no slot (it covered the first column and took its taps: issue #17, 28.11)
+CI_TIP_X = 1009 + 12 - 36
 CI_CENTRE = (407.5, 533.0)                                                   # inv_mc px centred on the stage (the iPad centres the same block)
 CI_X, CI_Y = int(round(CI_STAGE[0] / 2.0 - CI_CENTRE[0] * float(CI_K))), int(round(CI_STAGE[1] / 2.0 - CI_CENTRE[1] * float(CI_K)))
 
@@ -471,7 +474,7 @@ def scaled(data, cls, stage, ops, extra=None, wraps=('onEventInit',), more=None)
     return mv.done()
 
 
-def container_ops(): return [('scale', ('inv_mc',), CI_K), ('pos', ('inv_mc',), CI_X, CI_Y)]
+def container_ops(): return [('scale', ('inv_mc',), CI_K), ('pos', ('inv_mc',), CI_X, CI_Y), ('x', ('tooltipHolder_mc',), CI_TIP_X)]
 def reward_ops(): return [('scale', ('reward_mc',), RW_K), ('pos', ('reward_mc',), 0, 0), ('scale', ('reward_mc', 'acceptBtn'), RW_ACC_K),
                           ('pos', ('reward_mc', 'acceptBtn'), Fraction(RW_ACC_XY[0]).limit_denominator(10), Fraction(RW_ACC_XY[1]).limit_denominator(10))]
 def splitter_ops(): return [('scale', ('splitter_mc',), IS_K), ('pos', ('splitter_mc',), 0, 0), ('scale', ('splitter_mc', 'buttonGroup_mc'), IS_BTN_K),
@@ -488,6 +491,7 @@ def container_taps(mv):
     on the same slot within DTAP_MS runs the PC code as it is (take). The PC's double click listener stays (onDoubleClick)."""
     inv = Cls(mv, 'containerInventory_fla.inventory_1')
     def up(b):
+        pick(b)
         sl, tm, k, first, done = b.loc(), b.loc(), b.lab(), b.lab(), b.lab()
         b.emit(('getlocal0',), ('getlocal0',), ('getproperty', b.P('currentHLSlot')), ('callproperty', b.P('getSlot'), 1), ('coerce_a',), ('setlocal', sl),
                ('getlocal', sl), ('iffalse', k), ('getlocal', sl), ('getproperty', b.P('amount')), ('pushbyte', 0), ('ifngt', k),
@@ -504,12 +508,64 @@ def container_taps(mv):
         b.emit(('getlocal0',), ('getproperty', b.P('base')), ('pushfalse',), ('setproperty', b.P('playerInventory')), ('jump', done))
         b.emit(('L', k)); b.orig(); b.emit(('L', done))
     inv.wrap('onContainerUp', 'dmUpOrig', up)
+    # the slot under the finger first (issue #17, phone 28.11): the PC picks the slot (currentHLSlot) only in onCheckSlotsOver, a MOUSE_MOVE
+    # listener that onContainerOver (ROLL_OVER) adds; a tap is one cursor jump + the press, so the move that would pick came before the
+    # listener (or never: a second tap on the same point does not move) and down / up / the long press ran with no slot (255): nothing taken,
+    # the left column never. Every press / release / right press / double click now picks from the cursor first (the PC's own lookup).
+    for name, keep in (('onContainerDown', 'dmDownOrig'), ('onContainerRightDown', 'dmRDownOrig'), ('onDoubleClick', 'dmDblOrig')):
+        inv.wrap(name, keep, lambda b: (pick(b), b.orig()))
+    cell_tooltip(mv)
+
+
+def pick(b):
+    """this.onCheckSlotsOver(null) (= selectSlot(getSlotOnXY(container_mc.mouseX, mouseY + scroll))) when the cursor is over the grid's
+    columns (-2 .. cols x pitch: a cursor left of the grid would wrap to the row above, right of it to the row below)"""
+    k = b.lab(); cm = b.P('container_mc')
+    b.emit(('getlocal0',), ('getproperty', cm), ('iffalse', k),
+           ('getlocal0',), ('getproperty', cm), ('getproperty', b.P('mouseX')), *num(-2), ('iflt', k),
+           ('getlocal0',), ('getproperty', cm), ('getproperty', b.P('mouseX')),
+           ('getlocal0',), ('getproperty', b.P('cols')), ('getlocal0',), ('getproperty', b.P('cellWidth')), ('getlocal0',),
+           ('getproperty', b.P('cellSpacing')), ('add',), ('multiply',), ('ifnlt', k),
+           ('getlocal0',), ('pushnull',), ('callpropvoid', b.P('onCheckSlotsOver'), 1), ('L', k))
+
+
+def cell_tooltip(mv):
+    """Cell.showTooltip (mouse mode): the item tooltip to the right of the whole container window (inv_mc.getBounds(root).right), not of
+    the cell: with 76 px cells in a centred window the PC's 'rightTop' of the cell lay on the grid and hid the slots (owner 28.11).
+    Controller mode, an empty slot or a hidden window: the original."""
+    c = Cls(mv, 'Cell'); th = mv.abc.pub('tooltipHelper', 'LS_Classes')
+    def tip(b):
+        r, p, q, k = b.loc(), b.loc(), b.loc(), b.lab()
+        P = b.P
+        b.emit(('getlocal0',), ('getproperty', P('root')), ('coerce_a',), ('setlocal', r), ('getlocal', r), ('iffalse', k),
+               ('getlocal', r), ('getproperty', P('controllerMode')), ('iftrue', k),
+               ('getlocal0',), ('getproperty', P('amount')), ('pushbyte', 0), ('ifngt', k),
+               ('getlocal0',), ('getproperty', P('itemHandle')), ('pushbyte', 0), ('ifeq', k),
+               ('getlocal', r), ('getproperty', P('inv_mc')), ('iffalse', k),
+               ('getlocal', r), ('getproperty', P('inv_mc')), ('getproperty', P('alpha')), ('pushbyte', 1), ('ifne', k),
+               ('getlocal', r), ('getlocal0',), ('getproperty', P('pos')), ('setproperty', P('curTooltip')),
+               ('getlex', th), ('getlocal0',), ('getlocal', r), ('callproperty', P('getGlobalPositionOfMC'), 2), ('coerce_a',), ('setlocal', p),
+               ('getlocal', r), ('getproperty', P('inv_mc')), ('getlocal', r), ('callproperty', P('getBounds'), 1), ('coerce_a',), ('setlocal', q),
+               ('getlocal', p), ('iffalse', k), ('getlocal', q), ('iffalse', k))
+        b.ei('showItemTooltip', [('getlocal0',), ('getproperty', P('itemHandle'))], [('getlocal', q), ('getproperty', P('right'))],
+             [('getlocal', p), ('getproperty', P('y'))], [('pushbyte', 0)], [('getlocal0',), ('getproperty', P('height'))],
+             [('pushshort', 255)], b.strv('rightTop'))
+        b.emit(('getlocal', r), ('pushtrue',), ('setproperty', P('hasTooltip')), ('returnvoid',), ('L', k))
+        b.orig()
+    c.wrap('showTooltip', 'dmTipOrig', tip)
+
+
+def container_extra(b):
+    """onEventInit after dmLay: one setPosition centre / screen / centre; the controller-mode tooltip holder never takes the mouse (a
+    transparent or shown tooltip over the grid swallowed the taps of the slots under it)"""
+    b.ei('setPosition', b.strv('center'), b.strv('screen'), b.strv('center'))
+    o, k = b.obj(('tooltipHolder_mc',)); b.setp(o, 'mouseEnabled', [('pushfalse',)]); b.setp(o, 'mouseChildren', [('pushfalse',)]); b.close(k)
 
 
 def container(data):
     # setAnchor(id, side) moves inv_mc in the PC code (x 328 / 32): the layout again after it; one setPosition centre / screen / centre
     return scaled(data, 'containerInventory_fla.MainTimeline', CI_STAGE, container_ops(),
-                  extra=lambda b: b.ei('setPosition', b.strv('center'), b.strv('screen'), b.strv('center')), wraps=('onEventInit', 'setAnchor'),
+                  extra=container_extra, wraps=('onEventInit', 'setAnchor'),
                   more=container_taps)
 def reward(data): return scaled(data, 'reward_fla.MainTimeline', RW_STAGE, reward_ops())
 def splitter(data): return scaled(data, 'itemSplitter_fla.MainTimeline', IS_STAGE, splitter_ops())
@@ -832,6 +888,13 @@ def check(src, main_raw=None):
             box = ent[top]['local'] if ent.get(top) else None
             if o == 'containerInventory_p.swf':
                 t = dis('containerInventory_fla.inventory_1', 'onContainerUp'); say('dmUpOrig' in t and 'playerInventory' in t and 'getTimer' in t, 'onContainerUp: a first tap selects, a second tap on that slot within %d ms = the PC take (doubleClickItem)' % DTAP_MS)
+                for m, keep in (('onContainerUp', 'dmUpOrig'), ('onContainerDown', 'dmDownOrig'), ('onContainerRightDown', 'dmRDownOrig'), ('onDoubleClick', 'dmDblOrig')):
+                    t = dis('containerInventory_fla.inventory_1', m)
+                    say(keep in t and 'onCheckSlotsOver' in t and 'cellSpacing' in t and t.index('onCheckSlotsOver') < t.index(keep), '%s: the slot under the cursor picked first (onCheckSlotsOver, inside the grid columns), then the original' % m)
+                t = dis('containerInventory_fla.MainTimeline', 'dmLay') + dis('containerInventory_fla.MainTimeline', 'onEventInit')
+                say('tooltipHolder_mc' in t and 'mouseChildren' in t and 'mouseEnabled' in t, 'controller tooltip holder: x %d (right of the window), no mouse (mouseEnabled / mouseChildren false)' % CI_TIP_X)
+                t = dis('Cell', 'showTooltip')
+                say('dmTipOrig' in t and 'getBounds' in t and "'right'" in t or ('dmTipOrig' in t and 'getBounds' in t and 'right' in t), 'Cell.showTooltip: the item tooltip right of the whole window (inv_mc bounds), controller mode / empty slot = the original')
                 say('setPosition' in ti and 'dmLay' in dis(cls, 'setAnchor'), 'setPosition centre once; setAnchor (PC: moves inv_mc) = original + dmLay')
                 lb = (184, 310, 631, 756); sb = (x + lb[0] * k, y + lb[1] * k, x + lb[2] * k, y + lb[3] * k)
                 say(0 <= sb[0] and sb[2] <= stage[0] and 0 <= sb[1] and sb[3] <= stage[1] and abs((sb[0] + sb[2]) / 2 - stage[0] / 2) < 2,
