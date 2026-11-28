@@ -8,7 +8,7 @@
 
 static JavaVM *vm;
 static jclass activity_class;
-static jmethodID show_input, report_failure;
+static jmethodID show_input, report_failure, report_save_failed;
 static pthread_mutex_t input_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t input_done = PTHREAD_COND_INITIALIZER;
 static pthread_cond_t work_ready = PTHREAD_COND_INITIALIZER;
@@ -19,7 +19,7 @@ typedef struct input_job {
     struct input_job *next;
     jlong id;
     char *strings[4];
-    int max_chars, name_rule, numeric_max, failure_code;
+    int max_chars, name_rule, numeric_max, failure_code, job_kind;   // job_kind: 0 text input (id != 0), 1 boot failure, 2 save failed
 } input_job;
 static input_job *jobs_head, *jobs_tail;
 
@@ -82,8 +82,10 @@ static void *input_worker(void *unused) {
         pthread_mutex_unlock(&input_lock);
         // 不持锁调用 Java：无 Activity 时 Java 会同步回调取消，持锁会死锁。
         // Never call Java while locked: the no-Activity path cancels synchronously.
-        if (!job->id) {
+        if (job->job_kind == 1) {
             (*env)->CallStaticVoidMethod(env, activity_class, report_failure, job->failure_code);
+        } else if (job->job_kind == 2) {
+            if (report_save_failed) (*env)->CallStaticVoidMethod(env, activity_class, report_save_failed, job->failure_code);
         } else {
             jstring strings[4] = {0};
             int valid = 1;
@@ -117,6 +119,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *java_vm, void *reserved) {
         "(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;III)V");
     report_failure = (*env)->GetStaticMethodID(env, activity_class, "showNativeFailure", "(I)V");
     if (!show_input || !report_failure) return JNI_ERR;
+    report_save_failed = (*env)->GetStaticMethodID(env, activity_class, "showNativeSaveFailed", "(I)V");
+    if (!report_save_failed && (*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     vm = java_vm;
     pthread_t worker;
     if (pthread_create(&worker, NULL, input_worker, NULL)) worker_state = -1;
@@ -124,15 +128,27 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *java_vm, void *reserved) {
     return JNI_VERSION_1_6;
 }
 
-void front_android_boot_failed(int code) {
+static void enqueue_ui_code(int kind, int code) {
     input_job *job = calloc(1, sizeof *job);
     if (!job) return;
+    job->job_kind = kind;
     job->failure_code = code;
     pthread_mutex_lock(&input_lock);
     while (!worker_state) pthread_cond_wait(&input_done, &input_lock);
     if (worker_state > 0) { enqueue(job); job = NULL; }
     pthread_mutex_unlock(&input_lock);
     if (job) free_job(job);
+}
+
+void front_android_boot_failed(int code) {
+    enqueue_ui_code(1, code);
+}
+
+// [DOS2] issue #18: strong override of hle_fs.c's weak front_save_failed so Android shows a clear notice
+// instead of staying silent while the game reports "insufficient storage". Non-blocking via dm-java-input.
+void front_save_failed(int err) {
+    LOG("[front] save failed errno=%d (%s): notifying UI", err, strerror(err));
+    enqueue_ui_code(2, err);
 }
 
 int front_android_text_input(const char *title, const char *sub, const char *guide,

@@ -122,6 +122,40 @@ static int dm_fs_test_fail(const char *pt) {
 }
 static int in_txn_dir(const char *hp) { for (int i = 0; i < g_nmnt; i++) { size_t n = strlen(g_mnt[i].dir); if (g_mnt[i].commit[0] && !strncmp(hp, g_mnt[i].dir, n) && (hp[n] == '/' || !hp[n])) return 1; } return 0; }
 static int rm_tree(const char *p);
+// [DOS2] issue #18: clear a leftover transactional directory (save.work / save.new / save.work.re).
+// If rm_tree() still fails (e.g. wrong UID / SELinux label from a root copy), move the stuck directory aside
+// inside the same parent directory (allowed on Linux when the parent files/ directory is owned by the app)
+// so clonefile() can create a fresh writable working directory instead of falling back to read-only.
+static int clear_txn_dir(const char *path) {
+    struct stat st;
+    if (lstat(path, &st)) return errno == ENOENT ? 0 : -1;
+    int err = 0;
+    if (dm_fs_test_fail("mountrm")) {
+        err = errno ? errno : EACCES;
+    } else if (!S_ISDIR(st.st_mode)) {
+        if (!unlink(path)) return 0;
+        err = errno ? errno : EIO;
+    } else {
+        if (!rm_tree(path)) return 0;
+        err = errno ? errno : EIO;
+    }
+    char stuck[1200];
+    for (int k = 0; k < 16; k++) {
+        if (k == 0) snprintf(stuck, sizeof stuck, "%s.stuck", path);
+        else snprintf(stuck, sizeof stuck, "%s.stuck.%d", path, k);
+        struct stat ss;
+        if (!lstat(stuck, &ss)) {
+            if (S_ISDIR(ss.st_mode) ? rm_tree(stuck) : unlink(stuck)) continue;
+        }
+        if (!dm_fs_test_fail("mountmv") && !rename(path, stuck)) {
+            LOG("【红】[fs] save: could not remove leftover %s (errno=%d: %s); moved aside to %s so saves stay writable",
+                path, err, strerror(err), stuck);
+            return 0;
+        }
+    }
+    errno = err;
+    return -1;
+}
 static Result mount_ex(const char *name, const char *dir, int ro, int txn) {
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
     for (int i = 0; i < g_nmnt; i++)
@@ -147,12 +181,12 @@ static Result mount_ex(const char *name, const char *dir, int ro, int txn) {
         }
 #endif
         mkdir(dir, 0755);
-        const char *why = NULL;
-        if (!access(work, F_OK) && rm_tree(work)) why = "清不掉上次残留的工作目录";
-        else if (!access(neu, F_OK) && rm_tree(neu)) why = "清不掉上次残留的 .new";
-        else if (dm_fs_test_fail("mountclone") || clonefile(dir, work, 0)) why = "克隆工作目录失败";
+        const char *why = NULL; const char *fail_path = work;
+        if (!access(work, F_OK) && clear_txn_dir(work)) { why = "清不掉上次残留的工作目录"; fail_path = work; }
+        else if (!access(neu, F_OK) && clear_txn_dir(neu)) { why = "清不掉上次残留的 .new"; fail_path = neu; }
+        else if (dm_fs_test_fail("mountclone") || clonefile(dir, work, 0)) { why = "克隆工作目录失败"; fail_path = work; }
         if (why) { txn_err = errno ? errno : EIO; g_mnt[g_nmnt].ro = 1; strlcpy(g_mnt[g_nmnt].dir, dir, sizeof g_mnt[0].dir);
-            LOG("【红】存档事务：%s（%s，errno=%d）——改为只读挂载已提交目录 %s：本局存档写不进去，已提交版本不变", why, work, txn_err, dir); }
+            LOG("【红】存档事务：%s（%s，errno=%d: %s）——改为只读挂载已提交目录 %s：本局存档写不进去，已提交版本不变", why, fail_path, txn_err, strerror(txn_err), dir); }
         else {
             strlcpy(g_mnt[g_nmnt].commit, dir, sizeof g_mnt[0].commit);
             atomic_store(&g_save_poison, 0);                                // 工作目录刚从已提交版克隆，完好 | the working directory was just cloned from the committed version, intact
@@ -895,7 +929,7 @@ HLE_FORCE("_ZN2nn2fs6CommitEPKc", "fsp-srv；事务式存档：工作目录整�
         // First clone the committed version into a sibling temporary directory; once that succeeds, atomically swap it with the tainted work directory and delete the swapped-out one. If any step fails, do not exit: the work directory stays and the "tainted" mark is put back
         // (the next commit is refused again and recloning is retried); the committed version is unchanged (before, the work directory was deleted first and then recloned, and a failed clone called die, so with a full disk the process exited and the work directory was gone)
         char re[1100]; snprintf(re, sizeof re, "%s.re", g_mnt[i].dir); int rerr = 0;
-        if (!access(re, F_OK) && rm_tree(re)) rerr = errno ? errno : EIO;
+        if (!access(re, F_OK) && clear_txn_dir(re)) rerr = errno ? errno : EIO;
         else if (dm_fs_test_fail("reclone") || clonefile(g_mnt[i].commit, re, 0)) { rerr = errno ? errno : EIO; rm_tree(re); }
         else if (renamex_np(re, g_mnt[i].dir, RENAME_SWAP)) { rerr = errno ? errno : EIO; rm_tree(re); }
         else rm_tree(re);                                               // 换下来的被污染工作目录 | The swapped-out tainted work directory
@@ -907,7 +941,7 @@ HLE_FORCE("_ZN2nn2fs6CommitEPKc", "fsp-srv；事务式存档：工作目录整�
     }
     char neu[1100]; snprintf(neu, sizeof neu, "%s.new", g_mnt[i].commit);
     Result r = RES_OK;
-    if (!access(neu, F_OK)) rm_tree(neu);
+    if (!access(neu, F_OK)) clear_txn_dir(neu);
 #ifdef __ANDROID__
     {   // [DOS2] issue #3: the first commit says how it swaps and is on disk before the swap (the phone rebooted right here)
         static int first = 1; if (first) { first = 0; struct utsname u;
@@ -945,7 +979,7 @@ HLE_FORCE("_ZN2nn2fs7UnmountEPKc", "fsp-srv: unmount (a transactional save drops
         int nopen = 0; for (int k = 0; k < 65536; k++) nopen += g_fsave[k];
         char re[1100]; snprintf(re, sizeof re, "%s.re", g_mnt[i].dir); int rerr = 0;
         if (nopen) LOG("【红】fs Unmount %s with %d save file(s) still open (the console aborts here): uncommitted changes kept", name, nopen);
-        else if (!access(re, F_OK) && rm_tree(re)) rerr = errno ? errno : EIO;
+        else if (!access(re, F_OK) && clear_txn_dir(re)) rerr = errno ? errno : EIO;
         else if (clonefile(g_mnt[i].commit, re, 0)) { rerr = errno ? errno : EIO; rm_tree(re); }
         else if (renamex_np(re, g_mnt[i].dir, RENAME_SWAP)) { rerr = errno ? errno : EIO; rm_tree(re); }
         else { rm_tree(re); atomic_store(&g_save_poison, 0); atomic_store(&g_save_dirty, 0); }   // the working directory is the committed version again, intact
@@ -1234,17 +1268,80 @@ HLE_FORCE("_ZN2nn2fs15CreateDirectoryEPKc", "fsp-srv → mkdir(2)", Result, h_fs
     if (mkdir(hp, 0755)) return err_res("mkdir", hp);
     if (set_guest_name(hp, path)) { int e = errno; rmdir(hp); errno = e; return err_res("mkdir name", hp); }
     return RES_OK; }
-static int rm_tree(const char *p) {
-    DIR *d = opendir(p); if (!d) return -1;
-    struct dirent *e; char c[1024]; int rc = 0;
+// [DOS2] issue #18: recursive directory removal (transactional saves + nn::fs::DeleteDirectoryRecursively).
+// Falls back to lstat() when d_type == DT_UNKNOWN, restores 0700 on read-only dirs owned by the app,
+// keeps path buffers off the guest stack, and preserves/logs the first failing errno instead of letting
+// a trailing rmdir() mask it with ENOTEMPTY (39).
+static int rm_tree_inner(const char *p, int *logged) {
+    if (access(p, R_OK | W_OK | X_OK) && errno == EACCES) chmod(p, 0700);
+    DIR *d = opendir(p);
+    if (!d && (errno == EACCES || errno == EPERM)) { chmod(p, 0700); d = opendir(p); }
+    if (!d) {
+        int e = errno ? errno : EIO;
+        if (logged && !*logged) { *logged = 1; LOG("【红】[fs] rm_tree: opendir %s failed (errno=%d: %s)", p, e, strerror(e)); }
+        errno = e;
+        return -1;
+    }
+    enum { RM_CAP = 4096 };
+    char *c = malloc(RM_CAP);
+    if (!c) { closedir(d); errno = ENOMEM; return -1; }
+    struct dirent *e;
+    int rc = 0, first_err = 0, chmod_done = 0;
     while ((e = readdir(d))) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        snprintf(c, sizeof c, "%s/%s", p, e->d_name);
-        rc |= e->d_type == DT_DIR ? rm_tree(c) : unlink(c);
+        int n = snprintf(c, RM_CAP, "%s/%s", p, e->d_name);
+        if (n < 0 || n >= RM_CAP) {
+            if (!first_err) {
+                first_err = ENAMETOOLONG;
+                if (logged && !*logged) { *logged = 1; LOG("【红】[fs] rm_tree: path too long under %s", p); }
+            }
+            rc = -1; continue;
+        }
+        int is_dir = (e->d_type == DT_DIR);
+        if (e->d_type == DT_UNKNOWN) {
+            struct stat st;
+            if (!lstat(c, &st)) is_dir = S_ISDIR(st.st_mode);
+        }
+        int sub_rc;
+        if (is_dir) {
+            sub_rc = rm_tree_inner(c, logged);
+            if (sub_rc && (errno == EACCES || errno == EPERM) && !chmod_done) {
+                chmod(p, 0700); chmod_done = 1;
+                sub_rc = rm_tree_inner(c, logged);
+            }
+        } else {
+            sub_rc = unlink(c);
+            if (sub_rc && (errno == EACCES || errno == EPERM) && !chmod_done) {
+                chmod(p, 0700); chmod_done = 1;
+                sub_rc = unlink(c);
+            }
+            if (sub_rc && errno == ENOENT) sub_rc = 0;
+        }
+        if (sub_rc) {
+            int se = errno ? errno : EIO;
+            if (!first_err) {
+                first_err = se;
+                if (logged && !*logged) { *logged = 1; LOG("【红】[fs] rm_tree: remove %s failed (errno=%d: %s)", c, se, strerror(se)); }
+            }
+            rc = -1;
+        }
     }
     closedir(d);
-    return rc | rmdir(p);
+    free(c);
+    if (rmdir(p)) {
+        int re = errno ? errno : EIO;
+        if (re != ENOENT) {
+            if (!first_err) {
+                first_err = re;
+                if (logged && !*logged) { *logged = 1; LOG("【红】[fs] rm_tree: rmdir %s failed (errno=%d: %s)", p, re, strerror(re)); }
+            }
+            rc = -1;
+        }
+    }
+    if (rc) { errno = first_err ? first_err : EIO; return -1; }
+    return 0;
 }
+static int rm_tree(const char *p) { int logged = 0; return rm_tree_inner(p, &logged); }
 HLE_FORCE("_ZN2nn2fs26DeleteDirectoryRecursivelyEPKc", "fsp-srv → 递归删除（只在可写挂载内）", Result, h_fs_DeleteDirRec, const char *path) {
     HP(path); RW(); return rm_tree(hp) ? err_res("rmtree", hp) : RES_OK;
 }

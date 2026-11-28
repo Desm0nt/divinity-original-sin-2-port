@@ -61,7 +61,14 @@ final class SaveTransfer implements FrontMenu.Saves {
         try (InputStream in = new FileInputStream(from); OutputStream out = new FileOutputStream(to)) { for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n); }
         if (to.length() != from.length()) throw new IOException("short copy " + to);
     }
-    static void deleteTree(File f) { File[] l = f.isDirectory() ? f.listFiles() : null; if (l != null) for (File c : l) deleteTree(c); f.delete(); }
+    static void deleteTree(File f) {
+        if (f.isDirectory()) {
+            f.setWritable(true, true);
+            File[] l = f.listFiles();
+            if (l != null) for (File c : l) deleteTree(c);
+        }
+        f.delete();
+    }
     private static String exportTo(File save, File exports, String name) throws IOException {
         if (count(save)[0] == 0) throw new IOException("no save yet");
         if (!exports.isDirectory() && !exports.mkdirs()) throw new IOException("cannot create " + exports);
@@ -99,7 +106,8 @@ final class SaveTransfer implements FrontMenu.Saves {
         File req = new File(ctx.getFilesDir(), REQUEST); if (!req.isFile()) return null;
         String path; try { path = new String(Files.readAllBytes(req.toPath()), StandardCharsets.UTF_8).trim(); } catch (IOException e) { path = ""; }
         req.delete();
-        File src = new File(path), part = new File(save.getParentFile(), "save.import.part"), old = new File(save.getParentFile(), "save.before-import");
+        File parent = save.getParentFile();
+        File src = new File(path), part = new File(parent, "save.import.part"), old = new File(parent, "save.before-import");
         try {
             if (!src.isDirectory() || count(src)[0] == 0) throw new IOException("the export is gone: " + path);
             String backup = null;
@@ -109,6 +117,9 @@ final class SaveTransfer implements FrontMenu.Saves {
             if (save.exists() && !save.renameTo(old)) throw new IOException("rename " + save);
             if (!part.renameTo(save)) { old.renameTo(save); throw new IOException("rename " + part); }
             deleteTree(old);
+            // [DOS2] issue #18: clear stale transactional working dirs from earlier runs so mount starts clean
+            if (parent != null) for (String extra : new String[] { "save.work", "save.new", "save.swp", "save.work.swp", "save.work.re" })
+                deleteTree(new File(parent, extra));
             android.util.Log.i("dm", "[saves] imported " + src + " -> " + save + (backup == null ? "" : " (the previous saves: " + backup + ")"));
             return Ui.t(ctx, "Сохранение импортировано: " + src.getName() + (backup == null ? "" : "\nПрежнее: saves/" + backup),
                 "Save imported: " + src.getName() + (backup == null ? "" : "\nThe previous one: saves/" + backup));

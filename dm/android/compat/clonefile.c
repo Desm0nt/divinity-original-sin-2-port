@@ -37,7 +37,7 @@ static int copy_file(const char *src, const char *dst, mode_t mode) {
     int in = open(src, O_RDONLY | O_CLOEXEC), out = -1, rc = -1;
     if (in < 0) return -1;
     char *buf = NULL; ssize_t k;
-    if ((out = open(dst, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode & 0777)) < 0 || !(buf = malloc(1 << 16))) goto done;
+    if ((out = open(dst, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, (mode & 0777) | 0600)) < 0 || !(buf = malloc(1 << 16))) goto done;
     while ((k = read(in, buf, 1 << 16)) > 0)
         for (ssize_t w = 0; w < k;) { ssize_t z = write(out, buf + w, (size_t)(k - w)); if (z < 0) { if (errno == EINTR) continue; goto done; } w += z; }
     if (k < 0 || fsync(out)) goto done;
@@ -51,7 +51,8 @@ static int copy_tree(const char *src, const char *dst) {
     struct stat st; if (lstat(src, &st)) return -1;
     if (S_ISREG(st.st_mode)) return copy_file(src, dst, st.st_mode);
     if (!S_ISDIR(st.st_mode)) { errno = ENOTSUP; return -1; }   // 存档里不该有链接 / 设备文件 | Saves should contain no links / device files
-    if (mkdir(dst, st.st_mode & 0777) || copy_xattrs(src, dst)) return -1;
+    // [DOS2] issue #18: always grant owner rwx on cloned save dirs so read-only imported dirs never poison save.work
+    if (mkdir(dst, (st.st_mode & 0777) | 0700) || copy_xattrs(src, dst)) return -1;
     DIR *d = opendir(src); if (!d) return -1;
     struct dirent *e; int rc = 0;
     char *a = malloc(2 * PATH_MAX), *b = a + PATH_MAX; if (!a) { closedir(d); return -1; }
@@ -67,6 +68,7 @@ static int copy_tree(const char *src, const char *dst) {
 static void remove_tree(const char *p) {
     struct stat st; if (lstat(p, &st)) return;
     if (S_ISDIR(st.st_mode)) {
+        if (access(p, R_OK | W_OK | X_OK) && errno == EACCES) chmod(p, 0700);
         DIR *d = opendir(p); struct dirent *e;
         if (d) {
             char *a = malloc(PATH_MAX);
