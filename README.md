@@ -356,7 +356,15 @@ you own.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). The d2r-mobile copyright notice is kept; third-party components keep their own licenses.
+GPL-3.0-or-later since 0.3.6: see [LICENSE](LICENSE). The APK and the source tree are distributed under the GNU General Public License
+version 3 or (at your option) any later version.
+
+- Parts of the port come from MIT-licensed projects (d2r-mobile, nxnative, nx2android and others). Their notices are kept: the
+  d2r-mobile one in [LICENSE-MIT](LICENSE-MIT), the others in the files and in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md). MIT code may be
+  used under the GPL. Releases up to 0.3.5 stay under MIT.
+- Several speed-ups (the GPU clock floor, the display-rate vote for a frame cap, the heat dot of the frame counter) are adapted from
+  peanuts-native by igawa6 (GPL-3.0-or-later); each such file says so.
+- Third-party libraries keep their own licenses, all compatible with GPL-3.
 
 ---
 

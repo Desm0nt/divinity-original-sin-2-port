@@ -1,6 +1,6 @@
 # Third-party code in the Divinity: Original Sin 2 port
 
-The tree in `dm/` is a fork of d2r-mobile (MIT, Copyright (c) 2026 jhaizhou, kept in the root `LICENSE`; its Java package is
+The tree in `dm/` is a fork of d2r-mobile (MIT, Copyright (c) 2026 jhaizhou, kept in the root `LICENSE-MIT`; its Java package is
 `com.xiaoboluo.d2r`), extended first for DOOM Mobile and then for DOOM Eternal, Xenoblade 2, Diablo III, Torchlight II and Divinity: Original Sin 2; the third-party
 code d2r-mobile brought is listed in [DEPENDENCIES.md](DEPENDENCIES.md) and its contributors in
 [upstream/README-d2r-mobile.md](upstream/README-d2r-mobile.md). Code was also ported from other MIT-licensed projects.
@@ -12,6 +12,7 @@ Each ported file says so in a comment and keeps the original copyright line.
 | nxnative | MIT, Copyright (c) 2026 seedds | https://github.com/seedds/nxnative |
 | nx2android | MIT, Copyright (c) 2026 seedds (its embedded `nxnative/LICENSE`) | https://github.com/shirai91/nx2android (the source comments cite it as `seedds/nx2android`) |
 | nx2android gamepad themes | MIT, Copyright (c) 2026 seedds (`dm/android/front-assets/LICENSE-nx2android-themes.txt`) | https://github.com/shirai91/nx2android — the on-screen gamepad skins (`themes/`) and the default layout (`overlay_default.tsv`) in `dm/android/front-assets`, unmodified |
+| peanuts-native (85eeb7a) | GPL-3.0-or-later, igawa6 | adapted, not copied: the GPU clock floor (`dm/android/gpu_floor.c`, `gpu_floor_auto.h`), the display-rate vote for a frame cap and the ADPF target (`dm/android/pace_vote.h`, `PaceVote.java`), the heat dot of the frame counter (`FpsOverlay.java`); each file names its source. Since 0.3.6 the whole port is GPL-3.0-or-later (root `LICENSE`) |
 | BOTWRecompAndroid | MIT, Copyright (c) 2026 Peiikai + notice mamcjr | https://github.com/mamcjr/BOTWRecompAndroid (studied at 5675618) — ideas only, see below |
 | D3CPKUnpack (`cpklib.py`) | MIT, Copyright (c) 2026 Krzysztof Janiszewski (RedMadKnight) — `tools/d3cpklib.LICENSE` | https://github.com/RedMadKnight/D3CPKUnpack at 9fa02146e33d3ef38b2ea6ec5dfdb3aebceba10e — vendored unmodified (below a two-line header) as `tools/d3cpklib.py`; `tools/d3_cpk.py` is our front-end |
 | libadrenotools | BSD-2-Clause, bylaws | https://github.com/bylaws/libadrenotools — `third_party/libadrenotools` (git submodule, with its own `lib/linkernsbypass`) |

@@ -167,7 +167,7 @@ void vkn_retire(void (*fn)(void *ctx), void *ctx) {
     vkn_ret *r = (vkn_ret *)malloc(sizeof *r); if (!r) return;   // no memory: the object leaks (never freed early)
     r->fn = fn; r->ctx = ctx; r->next = NULL;
     pthread_mutex_lock(&g_ret_mu);
-    r->frame = g_frame;
+    r->frame = __atomic_load_n(&g_frame, __ATOMIC_RELAXED);   // vkn_frame_end adds outside this lock
     if (g_ret_tail) g_ret_tail->next = r; else g_ret_head = r;
     g_ret_tail = r;
     pthread_mutex_unlock(&g_ret_mu);
@@ -176,7 +176,7 @@ static void retire_run(int all) {
     for (;;) {
         pthread_mutex_lock(&g_ret_mu);
         vkn_ret *r = g_ret_head;
-        if (r && (all || r->frame + VKN_RETIRE_DELAY <= g_frame)) { g_ret_head = r->next; if (!g_ret_head) g_ret_tail = NULL; } else r = NULL;
+        if (r && (all || r->frame + VKN_RETIRE_DELAY <= __atomic_load_n(&g_frame, __ATOMIC_RELAXED))) { g_ret_head = r->next; if (!g_ret_head) g_ret_tail = NULL; } else r = NULL;
         pthread_mutex_unlock(&g_ret_mu);
         if (!r) return;
         r->fn(r->ctx); free(r);
