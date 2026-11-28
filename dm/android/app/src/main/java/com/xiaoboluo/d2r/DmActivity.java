@@ -780,7 +780,7 @@ public class DmActivity extends Activity implements SurfaceHolder.Callback, Disp
                 if (am != null) { am.getMemoryInfo(mi); nativeMemInfo(mi.totalMem, mi.threshold); }
             } catch (UnsatisfiedLinkError | RuntimeException e) { /* an older library / no service: MemTotal */ }
         }
-        if (DOS2) { dos2PipeSeed("dos2-pipe-seed.bin"); dos2PipeSeed("dos2-vkn-seed.bin"); }   // [DOS2] NR-31 / VK-SEED: the APK's portable pipeline warm-up seeds into files/ before the engine starts
+        if (DOS2) { dos2PipeSeed("dos2-pipe-seed.bin"); dos2PipeSeed("dos2-vkn-seed.bin"); dos2PipeSeed("touchui-patch.bin"); }   // + [DOS2] the TouchUI.pak patch set (dos2_touchui_patch.h)   // [DOS2] NR-31 / VK-SEED: the APK's portable pipeline warm-up seeds into files/ before the engine starts
         int result = nativeStart(getFilesDir().getAbsolutePath(), ext.getAbsolutePath(), src, Locale.getDefault().toLanguageTag());
         if (DOOM) { nativeLogReady = true; flushCrumbs(); crumb("nativeStart " + result); }
         if (D3) padSurfaceEnv();   // [DOS2] dm/env is read by nativeStart, so its pad switches apply from here
@@ -804,6 +804,7 @@ public class DmActivity extends Activity implements SurfaceHolder.Callback, Disp
         }
         started = true;
         GameStateHint.install(this, resumed);   // [game-state] GameManager.setGameState from the native loading / scene state (API 33)
+        PaceVote.install(this, resumed);        // [pace-vote] the window's display mode follows the frame cap (30 -> 60 Hz)
         if (touchOverlay != null) touchOverlay.setInputEnabled(true);
         drivers.gameStarted(view, () -> { if (safe != null) safe.firstFrames(); if (updates != null) updates.start(); });   // [front] VkDrivers: the notice from this launch's driver check, then the crash guard / fallback watch; [safe-mode] the run reached its first frames; [DOS2] the update check after them
         if (safe != null) safe.gameStarted(view);   // [DOS2][safe-mode] the native decision, the notice after a graphics crash, the crash guard, live messages
@@ -826,6 +827,35 @@ public class DmActivity extends Activity implements SurfaceHolder.Callback, Disp
         if (activity != null) activity.runOnUiThread(() -> {
             if (!activity.isDestroyed()) activity.showBootFailure();
         });
+    }
+
+    // [DOS2] issue #18: hle_fs.c front_save_failed(errno) -> text_input_jni.c -> here (non-blocking UI notice).
+    private boolean saveFailedDialogOpen;
+    private static void showNativeSaveFailed(int err) {
+        DmActivity activity = current.get();
+        if (activity == null) { android.util.Log.e("dm", "[java] save failed (errno=" + err + "), no activity"); return; }
+        activity.runOnUiThread(() -> {
+            if (!activity.isDestroyed() && !activity.isFinishing()) activity.showSaveFailedDialog(err);
+        });
+    }
+
+    private void showSaveFailedDialog(int err) {
+        if (saveFailedDialogOpen) return;
+        saveFailedDialogOpen = true;
+        crumb("save failed dialog shown (errno=" + err + ")");
+        String msg = err == 28
+            ? Ui.t(this,
+                "Недостаточно свободного места для записи сохранения (errno=28).\n\nПредыдущее сохранение не повреждено. Освободите место и попробуйте снова.",
+                "Not enough free storage to write the save (errno=28).\n\nYour previous save is untouched. Free some space and try again.")
+            : Ui.t(this,
+                "Не удалось подготовить или записать сохранения (errno=" + err + "). Сохранения в этом запуске переведены в режим только чтения.\n\nПредыдущие сохранения не повреждены, но новый прогресс сейчас не запишется. Попробуйте перезапустить игру или переимпортировать сохранение через меню паузы → Сохранения.",
+                "Could not prepare or write saves (errno=" + err + "). Saves are read-only in this session.\n\nYour previous saves are untouched, but new progress cannot be saved right now. Try restarting the game, or export and re-import your save via Pause Menu → Saves.");
+        new AlertDialog.Builder(this)
+            .setTitle(Ui.t(this, "Ошибка сохранения", "Save error"))
+            .setMessage(msg)
+            .setPositiveButton(android.R.string.ok, null)
+            .setOnDismissListener(d -> { saveFailedDialogOpen = false; immersiveBars(); })
+            .show();
     }
 
     private static boolean driverRestart;   // [DOS2] KB DRV-07: the restart after a failed Vulkan start with a custom driver was asked for (once per process)

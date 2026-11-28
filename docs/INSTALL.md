@@ -204,10 +204,10 @@ data* option turned on (and keep the ticket).
 **I already set up an older version (0.1.x / 0.2.x / 0.3.x)** — run setup again in the same folder after downloading the new
 version: it skips everything that is still current and makes only what changed (a few minutes). Then copy what it made to
 the phone again, over the old files, and install the new APK over the old one (saves stay):
-- from **0.3.x** to 0.3.5: install the new APK; for the new health bars (0.3.4) of the Touch mode also run setup again and copy
-  `romfs/Data/TouchUI.pak` (without it everything works, the bars just stay as they were);
-- from **0.2.x** to 0.3.x: only `romfs/Data/TouchUI.pak` (the touch interface package, now with the Touch mode);
-- from **0.1.x**: `romfs/Data/TouchUI.pak` and the whole `dm/shaders` folder.
+- from **0.2.x / 0.3.x** to 0.3.6: just install the new APK. Since 0.3.6 the game brings `romfs/Data/TouchUI.pak` (the touch
+  interface package) up to date by itself at the first start, from your own `Game.pak` (a few seconds once; the old package stays as
+  `TouchUI.pak.prev`), so you do not need to run setup again for it;
+- from **0.1.x**: the whole `dm/shaders` folder (the touch package is made by the game itself, as above).
 
 Copying the whole `DivinityOriginalSin2Mobile` folder again works too; overwriting the files that did not change is fine.
 

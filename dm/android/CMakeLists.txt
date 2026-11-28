@@ -157,6 +157,7 @@ set(ANDROID_SRCS
   ${CMAKE_CURRENT_SOURCE_DIR}/touch_android.c
   ${CMAKE_CURRENT_SOURCE_DIR}/haptics_android.c
   ${CMAKE_CURRENT_SOURCE_DIR}/perf_android.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/gpu_floor.c   # [gpu-floor] PNH-C01 (port-common gpu-floor)
   ${CMAKE_CURRENT_SOURCE_DIR}/stall_android.c
   ${CMAKE_CURRENT_SOURCE_DIR}/vulkan_present.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/vk_driver.c
@@ -211,7 +212,7 @@ set(BUILD_SHARED_LIBS OFF)
 add_subdirectory(${DM_PATH_ROOT}/third_party/libadrenotools ${CMAKE_CURRENT_BINARY_DIR}/adrenotools)
 set(BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS_SAVED})
 target_compile_definitions(dmcore PRIVATE DM_ADRENOTOOLS=1)
-target_link_libraries(dmcore PUBLIC dm_vulkan_engine adrenotools aaudio android log m dl)
+target_link_libraries(dmcore PUBLIC dm_vulkan_engine adrenotools aaudio android log m dl z)   # z: [DOS2] dos2_touchui_patch.h (SWF inflate / deflate, CRC-32)
 
 # 命令行宿主：main.c 原样 | Command-line host: main.c as is
 add_executable(dmhost ${HOST}/main.c)

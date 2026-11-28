@@ -353,6 +353,7 @@ static char g_start_detail[2048];
 JNIEXPORT jstring JNICALL Java_com_xiaoboluo_d2r_DmActivity_nativeStartDetail(JNIEnv *env, jclass cls) { (void)cls; return (*env)->NewStringUTF(env, g_start_detail); }
 #ifdef DM_GAME_DOS2
 #include "dm_start_check.h"
+#include "dos2_touchui_patch.h"   // [DOS2] TouchUI.pak brought up to date from Game.pak + the APK's patch set (owner 28.11)
 #define DOS2_SHADER_BUNDLES 12329   // setup stage 7 on update v786432 (docs/INSTALL.md)
 typedef struct { char (*path)[1400]; int n, cap; uint64_t sig; } dos2_files;
 static void dos2_files_add(const char *p, const struct stat *st, void *u) {
@@ -767,6 +768,7 @@ JNIEXPORT jint JNICALL Java_com_xiaoboluo_d2r_DmActivity_nativeStart(JNIEnv *env
     if (access(required, R_OK)) { LOG("boot: missing build configuration"); return -5; }
 #endif
 #ifdef DM_GAME_DOS2
+    dos2_touchui_patch(romfs, g_files);   // [DOS2] before the files check: a rebuilt TouchUI.pak is then checked as the others
     { const int rc = dos2_check_files(romfs); if (rc) return rc; }   // [port-common start-files-check] shaders + packages (issues #8 / #10)
 #else
     snprintf(required, sizeof required, "%s/shaders", g_runtime);
