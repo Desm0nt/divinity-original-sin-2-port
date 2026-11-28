@@ -186,7 +186,7 @@ public class D3PadView extends View implements FrontMenu.Pad, PadSurface.Painter
     private Frame painting;                          // draw thread: the frame paintSignature() saw, painted by paint()
     // The pad's surface, to add to the game's frame right under this view (above the game's SurfaceView); the same one on every call.
     PadSurface attachSurface() {
-        if (surface == null) { surface = new PadSurface(getContext(), this); surface.setVisibility(getVisibility()); setWillNotDraw(true); super.invalidate(); invalidate(); }
+        if (surface == null) { surface = new PadSurface(getContext(), this); surface.setVisibility(getVisibility()); setWillNotDraw(true); super.invalidate(); invalidate(); fpsView.sync(); }
         return surface;
     }
     // Back to drawing on the window (UI thread): the surface is taken out of its parent and its thread ends.
@@ -194,7 +194,7 @@ public class D3PadView extends View implements FrontMenu.Pad, PadSurface.Painter
         PadSurface s = surface; if (s == null) return;
         surface = null; frame.set(null);
         if (s.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) s.getParent()).removeView(s);
-        setWillNotDraw(false); super.invalidate();
+        setWillNotDraw(false); super.invalidate(); fpsView.sync();
         android.util.Log.i("dm", "[java] pad drawn on the window again (HWUI)");
     }
     boolean drawsOnSurface() { return surface != null; }
@@ -217,7 +217,7 @@ public class D3PadView extends View implements FrontMenu.Pad, PadSurface.Painter
         frame.set(new Frame(p, ++frameVer));
         s.request();
     };
-    @Override public void setVisibility(int v) { super.setVisibility(v); PadSurface s = surface; if (s != null) s.setVisibility(v); }
+    @Override public void setVisibility(int v) { super.setVisibility(v); PadSurface s = surface; if (s != null) s.setVisibility(v); if (fpsView != null) fpsShown(); }
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); if (surface != null) invalidate(); }
     // ---- PadSurface.Painter (draw thread, under paintLock)
     @Override public Object paintLock() { return paintLock; }
@@ -230,6 +230,7 @@ public class D3PadView extends View implements FrontMenu.Pad, PadSurface.Painter
         line.setStyle(Paint.Style.STROKE); line.setStrokeWidth(2 * dp);
         text.setTextAlign(Paint.Align.CENTER);
         icons = c instanceof DmActivity && !DmActivity.TL2 ? new D3SkillIcons((DmActivity) c, this::invalidate) : null;   // [TL2] D3SkillIcons reads D3's HUD slots: not TL2's
+        fpsView = new FpsOverlay(this, DmActivity::nativeFrameStats, this::legacyFps, this::drawsOnSurface);   // [front] beside the pad's PadSurface (a small surface) or on the window (a small View)
         reloadSettings();
     }
 
@@ -294,7 +295,7 @@ public class D3PadView extends View implements FrontMenu.Pad, PadSurface.Painter
         resetLabel = ui.getString(R.string.d3_pad_reset); doneLabel = ui.getString(R.string.d3_pad_done);
         deadzone = p.getFloat("move_dz", 0f);
         boolean hide = !p.getBoolean("shown", true); if (hide != userHidden) { userHidden = hide; if (hide) releaseAll(); iconGate(); }
-        boolean fps = p.getBoolean("fps", true); if (fps && !showFps) postDelayed(fpsTick, 500); showFps = fps;
+        showFps = p.getBoolean("fps", true); fpsView.set(showFps, p.getBoolean(FpsOverlay.PREF_DOT, true));
         gearMode = p.getInt("gear_mode", GEAR_NORMAL) == GEAR_NORMAL ? GEAR_NORMAL : GEAR_FADED;
         gearAlpha = clamp(p.getInt("gear_alpha", DoomPadView.GEAR_ALPHA_DEFAULT), 1, 100);
         op = clamp(p.getInt("d3_opacity", OPACITY_DEFAULT), OPACITY_MIN, OPACITY_MAX) / 100f;
@@ -340,9 +341,10 @@ public class D3PadView extends View implements FrontMenu.Pad, PadSurface.Painter
     private void iconGate() { if (icons != null && !tl2()) icons.setGate(iconsOn && padVisible && hostResumed && !menuMode && !controllerMode && !userHidden && !editMode); }
     // DmActivity.onResume / onPause: no read-back of a surface that is going away; a resume samples again soon.
     void setHostResumed(boolean on) { hostResumed = on; iconGate(); }
-    @Override public void onVisibilityAggregated(boolean visible) { super.onVisibilityAggregated(visible); padVisible = visible; iconGate(); }
-    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (icons != null) { icons.start(); iconGate(); } }
-    @Override protected void onDetachedFromWindow() { if (icons != null) icons.stop(); super.onDetachedFromWindow(); }
+    @Override public void onVisibilityAggregated(boolean visible) { super.onVisibilityAggregated(visible); padVisible = visible; iconGate(); fpsShown(); }
+    // [front] the frame counter's own view (FpsOverlay) goes into the parent with the pad and leaves with it
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (icons != null) { icons.start(); iconGate(); } fpsView.sync(); }
+    @Override protected void onDetachedFromWindow() { if (icons != null) icons.stop(); super.onDetachedFromWindow(); fpsView.sync(); }
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
     private static float clampF(float v) { return Math.max(0f, Math.min(1f, v)); }
 
@@ -668,9 +670,9 @@ public class D3PadView extends View implements FrontMenu.Pad, PadSurface.Painter
     void startEdit() {
         if (tl2()) { tl2.startEdit(null); return; }
         releaseAll(); editMode = true; if (ed()) { editor.start(); android.util.Log.i("dm", "[java] gamepad layout editor open"); }
-        iconGate(); invalidate();
+        iconGate(); fpsShown(); invalidate();
     }
-    private void endEdit() { editPtr = -1; editMode = false; lw = -1; iconGate(); invalidate(); Runnable d = editDone; editDone = null; if (d != null) d.run(); }
+    private void endEdit() { editPtr = -1; editMode = false; lw = -1; iconGate(); fpsShown(); invalidate(); Runnable d = editDone; editDone = null; if (d != null) d.run(); }
     // [DOS2] the old editor's absolute anchors: read as offsets until the new editor saves / resets
     private void dropOldPlaces() {
         SharedPreferences.Editor e = getContext().getSharedPreferences("doom_controls", Context.MODE_PRIVATE).edit();
@@ -736,17 +738,22 @@ public class D3PadView extends View implements FrontMenu.Pad, PadSurface.Painter
         if (editMode && ed()) { editor.touch(e); return true; }   // [DOS2]
         if (editMode) { editTouch(e, a, id, x, y); return true; }
         if (dos2TouchUi() || (userHidden && dos2Mouse())) {   // [DOS2] UI mode touch (or the pad hidden in the gear): the gear button, else the game's mouse
-            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) { Btn b = hit(x, y); if (b != null && b.key == SETTINGS) openSettings(); else mouse(0, id, x, y); }
-            else if (a == MotionEvent.ACTION_MOVE) { for (int k = 0; k < e.getPointerCount(); k++) { int pid = e.getPointerId(k); if (mousePtr.get(pid)) mouse(1, pid, e.getX(k), e.getY(k)); } }
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) { Btn b = hit(x, y); if (b != null && b.key == SETTINGS) openSettings();
+                else if (fpsView.hits(x, y)) fpsView.pressDown(id, x, y);   // [front] the counter: its long press = the dot's explanation, no game click
+                else mouse(0, id, x, y); }
+            else if (a == MotionEvent.ACTION_MOVE) { fpsView.pressMove(e); for (int k = 0; k < e.getPointerCount(); k++) { int pid = e.getPointerId(k); if (mousePtr.get(pid)) mouse(1, pid, e.getX(k), e.getY(k)); } }
             else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP || a == MotionEvent.ACTION_CANCEL) {
                 boolean all = a != MotionEvent.ACTION_POINTER_UP, cancel = a == MotionEvent.ACTION_CANCEL;
+                fpsView.pressUp(id, all);
                 for (int k = mousePtr.size() - 1; k >= 0; k--) { int pid = mousePtr.keyAt(k); if (pid == id || all) { int pi = e.findPointerIndex(pid);
                     mouse(cancel ? 3 : 2, pid, pi >= 0 ? e.getX(pi) : x, pi >= 0 ? e.getY(pi) : y); } }
             }
             return true;
         }
         if (controllerMode || userHidden) {   // a real controller drives the game (or the pad is hidden in the gear): only the settings button, no axes
-            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) { Btn b = hit(x, y); if (b != null && b.key == SETTINGS) openSettings(); }
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) { Btn b = hit(x, y); if (b != null && b.key == SETTINGS) openSettings(); else if (b == null) fpsView.pressDown(id, x, y); }
+            else if (a == MotionEvent.ACTION_MOVE) fpsView.pressMove(e);
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP || a == MotionEvent.ACTION_CANCEL) fpsView.pressUp(id, a != MotionEvent.ACTION_POINTER_UP);
             return true;
         }
         switch (a) {
@@ -762,12 +769,14 @@ public class D3PadView extends View implements FrontMenu.Pad, PadSurface.Painter
             else if (floatSpawn(left, x, y, ui)) grabFloating(left, id, x, y);   // and spawns under the finger in its zone [DOS2] unless the game's UI comes first (pack 3d)
             else if (right != null && homeGrab(right, x, y, ui)) grab(right, id, x, y);
             else if (right != null && floatSpawn(right, x, y, ui)) grabFloating(right, id, x, y);
+            else if (fpsView.hits(x, y)) fpsView.pressDown(id, x, y);   // [front] the counter: its long press = the dot's explanation
             else if (dos2Mouse()) mouse(0, id, x, y);   // [DOS2] touch as mouse: off the buttons and the stick zones = the game's cursor
-            else if (right != null) { /* gamepad: other free taps do nothing */ }
+            else if (right != null) fpsView.pressDown(id, x, y);   // gamepad: other free taps do nothing [front] but a long press on the counter opens the dot's explanation
             else if (worldPtr < 0 && y > TOP_STRIP_F * getHeight()) worldStart(id, x, y);
             break;
         }
         case MotionEvent.ACTION_MOVE:
+            fpsView.pressMove(e);
             for (int k = 0; k < e.getPointerCount(); k++) {
                 int pid = e.getPointerId(k); float px = e.getX(k), py = e.getY(k);
                 if (pid == left.pointer) moveStick(left, px, py);
@@ -779,6 +788,7 @@ public class D3PadView extends View implements FrontMenu.Pad, PadSurface.Painter
             break;
         case MotionEvent.ACTION_UP: case MotionEvent.ACTION_POINTER_UP: case MotionEvent.ACTION_CANCEL: {
             boolean all = a != MotionEvent.ACTION_POINTER_UP, cancel = a == MotionEvent.ACTION_CANCEL;
+            fpsView.pressUp(id, all);
             for (Btn b : btns) if (b.pointer >= 0 && (b.pointer == id || all)) { key(b.key, false); b.pointer = -1; }
             if (left.pointer >= 0 && (id == left.pointer || all)) release(left, !cancel);
             if (right != null && right.pointer >= 0 && (id == right.pointer || all)) release(right, !cancel);
@@ -794,10 +804,15 @@ public class D3PadView extends View implements FrontMenu.Pad, PadSurface.Painter
     }
 
     // ---------------- drawing ----------------
-    private boolean showFps; private final float[] fstats = new float[4];
-    private final Runnable fpsTick = new Runnable() { public void run() { if (!showFps) return; DmActivity.nativeFrameStats(fstats); invalidate(); postDelayed(this, 500); } };
+    // [front] The counter and the throttle dot are drawn by FpsOverlay in a small view of their own (frontend-common, PNH-C04: the pad is no
+    // longer recorded and drawn again twice a second for them, on PadSurface's dm-pad-draw thread or on the window). drawFps below is the old
+    // way, used only when FpsOverlay hands the numbers over (DM_FPS_VIEW=0 for A/B runs, or a parent that is not a FrameLayout).
+    private boolean showFps, legacyFps; private final float[] fstats = new float[4];
+    private final FpsOverlay fpsView;
+    private void legacyFps(float[] s) { legacyFps = s != null; if (s != null) System.arraycopy(s, 0, fstats, 0, 4); invalidate(); }   // UI thread
+    private void fpsShown() { fpsView.shown(padVisible && !editMode); }
     private void drawFps(Canvas c) {
-        if (!showFps || fstats[0] <= 0) return;
+        if (!showFps || !legacyFps || fstats[0] <= 0) return;
         String t = String.format(Locale.ROOT, "%.0f fps  %.1f ms (max %.0f)%s", fstats[0], fstats[1], fstats[2],
             fstats[3] >= 0 ? String.format(Locale.ROOT, "  GPU %.1f", fstats[3]) : "");
         text.setTextSize(15 * dp); text.setColor(0xd0ffffff);
