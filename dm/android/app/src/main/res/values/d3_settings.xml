@@ -29,7 +29,7 @@
     <string name="d3_medium">Medium</string>
     <string name="d3_high">High</string>
     <string name="d3_fps_limit">Frame rate limit</string>
-    <string name="d3_fps_note">30 saves battery and heat. The game itself runs at 60 (as on the Switch); higher limits are not offered.</string>
+    <string name="d3_fps_note">30 saves battery and heat, 45 is in between (smoothest on screens with a 90 Hz mode). The game itself runs at 60 (as on the Switch); higher limits are not offered.</string>
     <string name="d3_driver">Vulkan driver</string>
     <string name="d3_driver_system">System (vendor driver)</string>
     <string name="d3_driver_system_short">system</string>

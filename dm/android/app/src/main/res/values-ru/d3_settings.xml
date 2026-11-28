@@ -28,7 +28,7 @@
     <string name="d3_medium">Средняя</string>
     <string name="d3_high">Сильная</string>
     <string name="d3_fps_limit">Ограничение FPS</string>
-    <string name="d3_fps_note">30 экономит батарею и меньше греет. Сама игра идёт в 60 (как на Switch); выше не предлагается.</string>
+    <string name="d3_fps_note">30 экономит батарею и меньше греет, 45 — посередине (ровнее всего на экранах с режимом 90 Гц). Сама игра идёт в 60 (как на Switch); выше не предлагается.</string>
     <string name="d3_driver">Драйвер Vulkan</string>
     <string name="d3_driver_system">Системный (драйвер производителя)</string>
     <string name="d3_driver_system_short">системный</string>

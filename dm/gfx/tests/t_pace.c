@@ -57,6 +57,9 @@ int main(void) {
         {60, 120, 60, "120 on 60 Hz: 60 (the refresh)"}, {90, 120, 90, "120 on 90 Hz: 90 (the refresh)"},
         {144, 120, 120, "120 on 144 Hz: 120 (uneven)"}, {90, 90, 90, "90 on 90 Hz: 90 (even)"}, {180, 90, 90, "90 on 180 Hz: 90 (even, 2)"},
         {120, 90, 90, "90 on 120 Hz: 90 (uneven: no 90 Hz mode)"}, {89.9, 90, 89.9, "90 on 89.9 Hz: 89.9"}, {60, 90, 60, "90 on 60 Hz: 60"},
+        {90, 45, 45, "45 on 90 Hz: 45 (even, 2 refreshes)"}, {120, 45, 45, "45 on 120 Hz: 45 (uneven, no 90 Hz mode)"},
+        {60, 45, 45, "45 on 60 Hz: 45 (uneven)"}, {180, 45, 45, "45 on 180 Hz: 45 (even, 4)"}, {0, 45, 45, "45, refresh unknown: 45"},
+        {44.5, 45, 44.5, "45 on 44.5 Hz: 44.5 (the refresh)"},
         {0, 90, 90, "90, refresh unknown: 90"}, {0, 60, 60, "60, refresh unknown: 60"},
         {120, 0, 0, "uncapped on 120 Hz: 0 (no pacing)"}, {0, 0, 0, "uncapped, refresh unknown: 0"},
     };
@@ -66,7 +69,7 @@ int main(void) {
     }
     // [DOS2] DM_DOS2_FPS parsing: only the offered values, else -1 (unset: the old rule)
     struct { const char *s; int want; } ps[] = {
-        {"0", 0}, {"30", 30}, {"60", 60}, {"90", 90}, {"120", 120}, {NULL, -1}, {"", -1}, {"45", -1}, {"144", -1}, {"-1", -1}, {"60 ", 60}, {" 120	", 120}, {" ", -1}, {"6 0", -1},
+        {"0", 0}, {"30", 30}, {"60", 60}, {"90", 90}, {"120", 120}, {NULL, -1}, {"", -1}, {"45", 45}, {"40", -1}, {"144", -1}, {"-1", -1}, {"60 ", 60}, {" 120	", 120}, {" ", -1}, {"6 0", -1},
         {"6O", -1}, {"99999999999", -1}, {"00", 0}, {"060", 60},
     };
     for (int i = 0; i < (int)(sizeof ps / sizeof *ps); i++) {

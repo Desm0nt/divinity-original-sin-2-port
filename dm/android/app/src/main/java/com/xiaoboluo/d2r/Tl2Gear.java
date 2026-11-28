@@ -89,7 +89,7 @@ final class Tl2Gear {
         l.add(GearPages.sharpen());
         l.add(dos2Fsr());   // FSR 1 upscaling of a 3D below 100 % (DM_HACK_FSR; on the hacks page until 19.11)
         l.add(group(R.string.dos2_group_fps));
-        l.add(dos2Fps()); l.add(note(R.string.dos2_fps_note));   // 30 / 60 / 90 / 120 / uncapped (DM_DOS2_FPS)
+        l.add(dos2Fps()); l.add(note(R.string.dos2_fps_note));   // 30 / 45 / 60 / 90 / 120 / uncapped (DM_DOS2_FPS)
         l.add(dos2Thermal());   // hle_dos2_quality.c thermal ladder
         l.add(group(R.string.dos2_group_quality));
         l.add(GearSettings.page(g.str(R.string.dos2_hacks), dos2Hacks()));   // N6 simplifications page (DM_HACK_*, docs/dos2/nr/NR-HACKS.md)
@@ -228,13 +228,15 @@ final class Tl2Gear {
     // exactly as before (default 60: unchanged); 90 / 120 / uncapped set DM_DOS2_FPS (hle_nvn.c present_auto_hz -> nvn_pace.h
     // nvn_pace_target_hz). 90 / 120 are offered only when the display has a mode at a multiple of them (GearDisplay.modeFor); uncapped always
     // (no host pacing; the FIFO swapchain holds it to the refresh). dm/env DM_DOS2_FPS wins over the row (the env file is read later).
-    static final int[] DOS2_FPS = {30, 60, 90, 120, 0};
+    // 45 (owner 28.11, issue #16): for every screen; DM_DOS2_FPS=45 (30 / 60 keep DM_PRESENT_MAX_HZ). dos2FpsApply asks for the fastest mode at
+    // a multiple of it (90 Hz where there is one: even, 2 refreshes a frame); pace-vote votes that 90 Hz; without one 45 is paced unevenly.
+    static final int[] DOS2_FPS = {30, 45, 60, 90, 120, 0};
     static boolean dos2FpsOffered(android.app.Activity a, int f) { return f == 0 || GearDisplay.fpsLimitAvailable(a, f); }
     // The saved choice, lowered to the highest offered one at or under it when its display mode is gone (another screen / refresh setting)
     static int dos2FpsPref(android.app.Activity a, SharedPreferences p) {
         int want = p.getInt("fps_limit", 60);
         if (want == 0) return 0;
-        if (want <= 60) return want == 30 ? 30 : 60;
+        if (want <= 60) return want == 30 ? 30 : want == 45 ? 45 : 60;
         int got = 60; for (int f : DOS2_FPS) if (f > got && f <= want && dos2FpsOffered(a, f)) got = f;
         return got;
     }

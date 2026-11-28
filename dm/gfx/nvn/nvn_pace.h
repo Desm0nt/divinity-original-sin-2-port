@@ -40,8 +40,8 @@ static inline double nvn_pace_cap_hz(double screen_hz, double cap_hz) {
     return screen_hz / (double)k;
 }
 
-// [DOS2] Frame rate target (DM_DOS2_FPS=30|60|90|120|0, the DOS2 gear's frame rate row; docs/dos2/DOS2_PORT.md "Лимит кадров 90 / 120 /
-// без ограничения"). Parse: one of 0 / 30 / 60 / 90 / 120, else -1 (unset / not offered: the old rule, DM_PRESENT_MAX_HZ).
+// [DOS2] Frame rate target (DM_DOS2_FPS=30|45|60|90|120|0, the DOS2 gear's frame rate row; docs/dos2/DOS2_PORT.md "Лимит кадров 90 / 120 /
+// без ограничения"). Parse: one of 0 / 30 / 45 / 60 / 90 / 120, else -1 (unset / not offered: the old rule, DM_PRESENT_MAX_HZ).
 static inline int nvn_fps_parse(const char *s) {
     if (!s) return -1;
     while (*s == ' ' || *s == '	') s++;   // dm/env keeps the spaces of a line
@@ -49,7 +49,7 @@ static inline int nvn_fps_parse(const char *s) {
     for (; *s >= '0' && *s <= '9'; s++, n++) { if (v > 1000) return -1; v = v * 10 + (*s - '0'); }
     while (*s == ' ' || *s == '	') s++;
     if (!n || *s) return -1;
-    return v == 0 || v == 30 || v == 60 || v == 90 || v == 120 ? v : -1;
+    return v == 0 || v == 30 || v == 45 || v == 60 || v == 90 || v == 120 ? v : -1;   // 45: owner 28.11 (issue #16)
 }
 // The present rate for a target: 0 = uncapped (no host pacing: the FIFO swapchain then holds the game to the screen refresh);
 // 30 / 60 = nvn_pace_cap_hz, the rule the gear's limit used before (120 Hz: 30 / 60; 90 Hz: 30 / 45), so 60 stays exactly as it was;
@@ -59,7 +59,8 @@ static inline int nvn_fps_parse(const char *s) {
 // asks for a 90 Hz display mode first, so this happens only where the phone has none or ignores the request). Refresh unknown (0): the target.
 static inline double nvn_pace_target_hz(double screen_hz, int target) {
     if (target <= 0) return 0;
-    if (target <= 60) return nvn_pace_cap_hz(screen_hz, target);
+    if (target == 30 || target == 60) return nvn_pace_cap_hz(screen_hz, target);   // 45 (owner 28.11) takes the rule below: 45 on 90 Hz even,
+                                                                                     // on 120 / 60 Hz the target itself (2-3 / 1-2 refreshes a frame)
     if (screen_hz <= 0) return target;
     if (screen_hz <= target * 1.02) return screen_hz;
     long k = (long)(screen_hz / target + 0.5); if (k < 1) k = 1;
